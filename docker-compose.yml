@@ -1,0 +1,76 @@
+services:
+  # LLM Cost Monitor API
+  api:
+    build: .
+    container_name: llm-cost-monitor-api
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OTEL_EXPORTER=console
+      - OTEL_SERVICE_NAME=llm-cost-monitor
+      - STORAGE_TYPE=sqlite
+      - DATABASE_PATH=/app/data/metrics.db
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    depends_on:
+      - prometheus
+    networks:
+      - llm-monitor
+
+  # Prometheus for metrics scraping
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: llm-cost-monitor-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerting:/alerting:ro
+      - ./prometheus/data:/prometheus:rw
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--rule.files=/alerting/*.yml'
+    networks:
+      - llm-monitor
+
+  # Grafana for dashboards
+  grafana:
+    image: grafana/grafana:10.2.2
+    container_name: llm-cost-monitor-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=redis-datasource
+    volumes:
+      - ./dashboard/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./dashboard/grafana/dashboards:/var/lib/grafana/dashboards:rw
+      - ./dashboard/grafana/data:/var/lib/grafana:rw
+    depends_on:
+      - prometheus
+    networks:
+      - llm-monitor
+
+  # Alertmanager for handling alerts (optional)
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: llm-cost-monitor-alertmanager
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./alerting/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    networks:
+      - llm-monitor
+
+networks:
+  llm-monitor:
+    driver: bridge

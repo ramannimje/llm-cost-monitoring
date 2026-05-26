@@ -1,0 +1,98 @@
+groups:
+  - name: llm_cost_alerts
+    interval: 1m
+    rules:
+      # Cost spike alert
+      - alert: LLMCostSpike
+        expr: sum(increase(llm_cost_total[1h])) > 2 * avg_over_time(sum(increase(llm_cost_total[1h]))[7d:1h])
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM cost spike detected"
+          description: "Current hourly cost is more than 2x the 7-day average. Current: {{ $value }} USD/hour"
+
+      # High error rate
+      - alert: LLMHighErrorRate
+        expr: sum(rate(llm_requests_total{status="error"}[5m])) / sum(rate(llm_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High LLM error rate"
+          description: "Error rate is above 5%. Current: {{ $value | humanizePercentage }}"
+
+      # Latency degradation
+      - alert: LLMLatencyHigh
+        expr: histogram_quantile(0.95, sum(rate(llm_request_duration_seconds_bucket[5m])) by (le)) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High LLM latency"
+          description: "P95 latency is above 5 seconds. Current: {{ $value }}s"
+
+      # Critical latency
+      - alert: LLMLatencyCritical
+        expr: histogram_quantile(0.99, sum(rate(llm_request_duration_seconds_bucket[5m])) by (le)) > 10
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical LLM latency"
+          description: "P99 latency is above 10 seconds. Current: {{ $value }}s"
+
+      # Rate limit hits
+      - alert: LLMHighRateLimitHits
+        expr: sum(rate(llm_rate_limit_hits_total[15m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate limit hits"
+          description: "Rate limit hits are above 10 per 15 minutes. Current: {{ $value }}"
+
+      # No requests (service might be down)
+      - alert: LLMNoRequests
+        expr: sum(rate(llm_requests_total[5m])) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No LLM requests in the last 10 minutes"
+          description: "No LLM requests have been recorded. This might indicate a service issue."
+
+      # High prompt token usage
+      - alert: LLMHighPromptTokens
+        expr: histogram_quantile(0.99, sum(rate(llm_prompt_tokens_bucket[1h])) by (le)) > 50000
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "High prompt token usage detected"
+          description: "P99 prompt token count is very high. Some requests might be approaching context limits."
+
+  - name: llm_provider_alerts
+    interval: 1m
+    rules:
+      # OpenAI specific errors
+      - alert: OpenAIErrorRateHigh
+        expr: sum(rate(llm_requests_total{provider="openai", status="error"}[5m])) / sum(rate(llm_requests_total{provider="openai"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          provider: openai
+        annotations:
+          summary: "OpenAI error rate is high"
+          description: "OpenAI API error rate is above 5%. Current: {{ $value | humanizePercentage }}"
+
+      # Anthropic specific errors
+      - alert: AnthropicErrorRateHigh
+        expr: sum(rate(llm_requests_total{provider="anthropic", status="error"}[5m])) / sum(rate(llm_requests_total{provider="anthropic"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          provider: anthropic
+        annotations:
+          summary: "Anthropic error rate is high"
+          description: "Anthropic API error rate is above 5%. Current: {{ $value | humanizePercentage }}"
